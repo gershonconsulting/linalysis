@@ -570,6 +570,46 @@ function mrEstatePdf(accounts, win, build, generatedAt){
   return p;
 }
 
+// Gershon.AI email subject standard (Olivier, 2026-12-01):
+//   TOOL by Gershon.AI - CLIENT - What the email is about - Major elements
+// CLIENT = company (never a person; the person goes in Major elements), "All clients" for multi-client mail.
+// Inline copy of gershonconsulting/radar supabase/functions/_shared/ga-subject.js: this block is pasted
+// into the worker, so it cannot import. Keep the client list in step with radar's.
+const MR_CLIENTS = [
+  ['Altavia', ['anne bougel', 'abougel@altavia.co', 'hhrpkvfuao']],
+  ['Flying Secoya', ['charles gachet-dieuzeide', 'cgd.tournage@gmail.com', 'charles@flyingsecoya.io', 'flyingsecoya.io']],
+  ['Meteor Biotech', ['amos lee', 'amos.lee@meteorbiotech.com', 'amoslee89@gmail.com', 'rqmcgf1vcv', 'meteorbiotech.com']],
+  ['MAbSilico', ['vincent puard', 'vincent@mabsilico.com', 'vincent.puard@gmail.com', 'cjzjzhqxqy', 'mabsilico.com']],
+  ['Valos', ['dmitri petratchenko', 'dmitri.petratchenko@valos.it', 'ogsazfvhru', 'mikhaela miliotti', 'brone lenkeviciute', 'valos.it', 'valosboston.com']],
+  ['PhiTech', ['tunahan cakir', 'tcakir@gmail.com', 'ozge.guney@phitech.bio', 'phitech.bio']],
+  ['Amphasys', ['markus bernasconi', 'markus.bernasconi@amphasys.com', 'amphasys.com']],
+  ['Enzymicals AG', ['david liese', 'dr. david liese', 'david.liese@enzymicals.com', 'david.liese12@gmail.com', 'mdjbnvgzwj', 'enzymicals.com']],
+  ['Urban Factory', ['thierry zeitoun']],
+  ['Gershon Consulting', ['olivier attia', 'oattia@gmail.com', 'olivier@gershonconsulting.com', 'gershonconsulting.com', 'olivier@attia.com', 'attia.com']],
+  ['Talent Within Reach', ['olivier dirdarian']],
+  ['WALLIX', ['wallix.com']],
+];
+const MR_FREE_MAIL = ['gmail.com','googlemail.com','yahoo.com','yahoo.fr','hotmail.com','hotmail.fr','outlook.com','outlook.fr','live.com','live.fr','msn.com','icloud.com','me.com','aol.com','proton.me','protonmail.com','gmx.com','gmx.de','web.de','orange.fr','free.fr','laposte.net'];
+const mrClean = s => String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+// Company for an account (e-mail first, then name); e-mail domain as a fallback; never a person.
+function mrClientOf(email, name){
+  for (const k of [email, name]) {
+    const v = mrClean(k).toLowerCase();
+    if (!v) continue;
+    const paren = mrClean(k).match(/\(([^)]+)\)\s*$/);
+    if (paren) return paren[1].trim();
+    const dom = v.includes('@') ? v.split('@')[1] : v;
+    for (const [company, ids] of MR_CLIENTS) if (ids.includes(v) || ids.includes(dom)) return company;
+  }
+  const dom = mrClean(email).toLowerCase().split('@')[1] || '';
+  if (dom && !MR_FREE_MAIL.includes(dom)) { const l = dom.split('.')[0]; return l.charAt(0).toUpperCase() + l.slice(1); }
+  return 'Unknown company';
+}
+function mrGaSubject(tool, client, what, elements){
+  const els = (Array.isArray(elements) ? elements : [elements]).map(mrClean).filter(Boolean).join(' · ');
+  return [mrClean(tool) + ' by Gershon.AI', mrClean(client) || 'Gershon Consulting', mrClean(what), els].filter(Boolean).join(' - ');
+}
+
 function mrEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function mrRow(label, val){
   return `<tr><td style="padding:4px 12px 4px 0;color:#6B7280;font:13px -apple-system,Segoe UI,Arial">${mrEsc(label)}</td>`
@@ -622,8 +662,9 @@ async function runMonthlyReports(env, opts){
     const pdf = mrEstatePdf(accounts, win, build, generatedAt);
     const ssiUp = live.filter(a=>{const d=mrDelta(a,'ssi_overall'); return d!=null&&d>0;}).length;
     const stale = live.filter(a=>a.ext.stale).length;
-    const subject = `[Linalysis] ${win.name} ${win.y} — ${live.length}/${accounts.length} accounts collected`
-      + (dark.length?` · ${dark.length} dark`:'') + (stale?` · ${stale} on an old extension`:'');
+    const subject = mrGaSubject('Linalysis', 'All clients', `${win.name} ${win.y} report`,
+      [`${dark.length?'⚠ ':''}${live.length}/${accounts.length} accounts collected`,
+       dark.length?`${dark.length} dark`:'', stale?`${stale} on an old extension`:'']);
     const html = mrShell(`Linalysis — ${win.name} ${win.y}`,
       `${live.length} of ${accounts.length} accounts produced data. The one-page report is attached.`,
       [['Accounts collecting', `${live.length} of ${accounts.length}`],
@@ -644,11 +685,10 @@ async function runMonthlyReports(env, opts){
     try {
       const pdf = mrUserPdf(a, win, build);
       const dS = mrDelta(a,'ssi_overall'), dC = mrDelta(a,'connections');
-      const subject = a.hasData
-        ? `[Linalysis] ${a.name} — your ${win.name} on LinkedIn`
-          + (dS!=null?` · SSI ${dS>=0?'+':'−'}${Math.abs(dS).toFixed(2)}`:'')
-          + (dC!=null?` · ${dC>=0?'+':'−'}${Math.abs(Math.round(dC))} connections`:'')
-        : `[Linalysis] ${a.name} — no data collected in ${win.name}`;
+      const subject = mrGaSubject('Linalysis', mrClientOf(a.email, a.name), `${win.name} ${win.y} report`, a.hasData
+        ? [a.name, dS!=null?`SSI ${dS>=0?'+':'−'}${Math.abs(dS).toFixed(2)}`:'',
+           dC!=null?`${dC>=0?'+':'−'}${Math.abs(Math.round(dC))} connections`:'']
+        : ['⚠ No data collected', a.name]);
       const rows = a.hasData
         ? [['SSI overall', a.last.ssi_overall?a.last.ssi_overall.v.toFixed(2):'—'],
            ['SSI change', dS!=null?`${dS>=0?'+':'−'}${Math.abs(dS).toFixed(2)}`:'—'],

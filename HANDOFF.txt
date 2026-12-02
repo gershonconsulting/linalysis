@@ -4,6 +4,32 @@ Written by: Claude (Anthropic) - token-limit handoff protocol
 Date: 2026-09-09
 ================================================================
 
+================================================================
+2026-12-01 nightly  -  e-mail subject standard (PR nightly/2026-12-01-subject-standard)
+================================================================
+Standard (Olivier, 2026-12-01): "TOOL by Gershon.AI - CLIENT - What - el1 · el2"; CLIENT = company,
+never a person; task numbers / [prefixes] go to the footer. Spec: gershonconsulting/radar EMAIL_SUBJECT_STANDARD.md.
+✅  worker/monthly-report-block.js: inline mrGaSubject() + mrClientOf() (block is pasted into the worker, no imports).
+    Estate : "Linalysis by Gershon.AI - All clients - November 2026 report - [⚠ ]5/7 accounts collected · 2 dark · 1 on an old extension"
+    Per user: "Linalysis by Gershon.AI - <Company> - November 2026 report - <name> · SSI +1.20 · +35 connections"
+              (no data: "... - ⚠ No data collected · <name>"). Was "[Linalysis] <name> — your November ...".
+✅  backend/supabase/li-health/functions/li-health-weekly/index.ts: "Safety by Gershon.AI - All clients -
+    LinkedIn health <date> - [⚠ ]<summary>" (was "[11] LinkedIn health — ..."); "Task #11" now in the e-mail footer.
+    TOOL = Safety (LinkedIn account safety / access gate), not Linalysis.
+✅  test/subject-standard.test.js (10 checks) + version/health tests pass (Node 22). Recipients, senders, bodies unchanged.
+❌  NOT LIVE: the API worker (api.linalysis.net, worker/) has no deploy workflow (deploy.yml only ships the Pages
+    site) and li-health-weekly is a Supabase edge function (project zywlzopoxhkbblembkja) deployed by hand.
+    Both need a manual deploy (Ariel / Charles).
+❌  worker/src/index.mjs (132 KB, too large for the connector route) still has old subjects. Ariel, in the
+    daily audit (~line 1907) and reportsSendNow (~line 1184), with mrGaSubject/mrClientOf from the monthly block:
+      tag = staleExt.length ? `⚠ ${staleExt.length} on old extension` : ''
+      nothing ran : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,['⚠ Nothing collected, daily job did not run', tag])
+      some empty  : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,[`⚠ ${didNotRun.length}/${accounts.length} accounts collected nothing`, tag])
+      incomplete  : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,[`⚠ ${problems}/${accounts.length} accounts incomplete`, `${totals.up} metrics up, ${totals.down} down`, tag])
+      all good    : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,[`All ${accounts.length} accounts collected`, `${totals.up} metrics up, ${totals.down} down`, tag])
+      send-now    : mrGaSubject('Linalysis', mrClientOf(user.email, user.full_name), `${type === 'monthly' ? 'Monthly' : 'Weekly'} report ${today}`, [])
+NO  Version not bumped: version.txt is the SITE version and the site did not change.
+
 0. WHO YOU ARE READING THIS
 ----------------------------------------------------------------
 You are an AI assistant taking over work on this repository for
