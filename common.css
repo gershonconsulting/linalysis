@@ -51,7 +51,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .btn:hover { border-color: var(--brand); color: var(--brand); }
 .btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
 .btn.primary:hover { background: var(--brand-dark); color: #fff; }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; }
 
 /* Content */
 .content { padding: 28px; max-width: 1500px; margin: 0 auto; width: 100%; }
