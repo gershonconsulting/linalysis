@@ -85,10 +85,19 @@ function summaryOf(results: Result[], failed: string | null): string {
   return [r && `${r} Restricted`, d && `${d} Degraded`, `${ok} OK`].filter(Boolean).join(", ");
 }
 
+// Same as gaSubject() in gershonconsulting/radar supabase/functions/_shared/ga-subject.js.
+function gaSubject(tool: string, client: string, what: string, elements: Array<string | null | undefined | false> = []): string {
+  const clean = (s: unknown) => String(s ?? "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  const els = elements.map(clean).filter(Boolean).join(" · ");
+  return [`${clean(tool)} by Gershon.AI`, clean(client) || "Gershon Consulting", clean(what), els].filter(Boolean).join(" - ");
+}
+
+const FOOTER = `<p style="color:#888;font-size:12px;margin-top:16px">Task #11 · weekly LinkedIn health check</p>`;
+
 function renderHtml(results: Result[], failed: string | null, summary: string, date: string): string {
   if (failed) {
     return `<div style="font-family:Arial,sans-serif;font-size:14px"><h2 style="color:#c62828">[11] LinkedIn health check failed - ${esc(date)}</h2>` +
-      `<p>The weekly check could not read the gate tables.</p><pre style="background:#f6f6f6;padding:8px">${esc(failed)}</pre></div>`;
+      `<p>The weekly check could not read the gate tables.</p><pre style="background:#f6f6f6;padding:8px">${esc(failed)}</pre>${FOOTER}</div>`;
   }
   const order: Record<Health, number> = { Restricted: 0, "Check failed": 0, Degraded: 1, OK: 2 };
   const rows = [...results].sort((a, b) => order[a.health] - order[b.health] || a.account_key.localeCompare(b.account_key)).map((r) => {
@@ -106,7 +115,7 @@ function renderHtml(results: Result[], failed: string | null, summary: string, d
     `<p style="color:#555">Source: LinkedIn Access Gate (li_gate_accounts / li_gate_ledger). Volumes = allowed units; denies = gate refusals.</p>` +
     `<table style="border-collapse:collapse;font-size:13px" border="1" cellspacing="0">` +
     `<tr style="background:#f2f2f2"><th>Health</th><th>Account</th><th>Gate</th><th>24h/day cap &middot; 7d/week cap &middot; denies 7d</th><th>Last activity (UTC)</th><th>Why</th></tr>` +
-    rows + `</table></div>`;
+    rows + `</table>${FOOTER}</div>`;
 }
 
 async function sendEmail(subject: string, html: string) {
@@ -177,7 +186,10 @@ Deno.serve(async (req: Request) => {
   }
 
   const summary = summaryOf(results, failed);
-  const subject = `[11] LinkedIn health — ${summary} — ${date}`;
+  // Gershon.AI subject standard (2026-12-01): TOOL by Gershon.AI - CLIENT - What - Major elements.
+  // Task number [11] moved to the e-mail footer. TOOL = Safety (LinkedIn account safety / access gate).
+  const problem = !!failed || results.some((r) => r.health !== "OK");
+  const subject = gaSubject("Safety", "All clients", `LinkedIn health ${date}`, [`${problem ? "⚠ " : ""}${summary}`]);
   const needsEmail = forceEmail || !!failed || results.some((r) => r.health !== "OK");
 
   const out: Record<string, unknown> = {
