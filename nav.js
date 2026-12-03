@@ -351,7 +351,7 @@ const LINALYSIS_LATEST_EXT_VERSION = '0.3.7'; // fallback only if updates.xml is
       var liBadge = d.user.linkedin_sub
         ? '<span title="Signed in via LinkedIn" style="display:inline-flex;align-items:center;gap:3px;padding:2px 6px;background:#e7f0fa;color:#0a66c2;border-radius:999px;font-size:10px;font-weight:700"><svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.23 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>LinkedIn</span>'
         : '';
-      chip.innerHTML = '<span style="color:#057642">●</span> <span>' + d.user.email + '</span>' + liBadge + '<a href="#" data-logout style="color:#6e6e73;text-decoration:none;margin-left:6px">Logout</a>';
+      chip.innerHTML = '<span style="color:#057642">●</span> <span style="font-size:1.05rem;font-weight:700;line-height:1.25;color:#1d1d1f;display:inline-block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + d.user.email + '</span>' + liBadge + '<a href="#" data-logout style="color:#6e6e73;text-decoration:none;margin-left:6px">Logout</a>';
       chip.querySelector('[data-logout]').onclick = function (e) {
         e.preventDefault();
         LinalysisAPI.logout().finally(function () { location.href = '/'; });
