@@ -5,6 +5,17 @@ Date: 2026-09-09
 ================================================================
 
 ================================================================
+2026-12-02 nightly  -  e-mail subject standard, worker daily audit (PR nightly/2026-12-02-subjects-linalysis)
+================================================================
+✅  worker/src/index.mjs daily collection audit (internal, report@gershonconsulting.com + report@linalysis.com):
+    new pure dailyAuditSubject(): "Linalysis by Gershon.AI - All clients - Daily collection <date> - <state> · N metrics up · N down [· ⚠ N on old extension]"
+    (was "[Linalysis] 🚨/⚠/✓ ..."). Only the subject lines changed; recipients, sender, body unchanged.
+✅  test/subject-standard.test.js extended (all pass).
+❌  NOT LIVE: API worker has no deploy workflow; needs manual upload (Ariel / Charles).
+SKIP reportsSendNow (~line 1184): sends to the USER (client-facing) with the user's own title; left untouched.
+NO  Version not bumped (worker-only, version.txt/login footer tests tie to the Pages site).
+
+================================================================
 2026-12-01 nightly  -  e-mail subject standard (PR nightly/2026-12-01-subject-standard)
 ================================================================
 Standard (Olivier, 2026-12-01): "TOOL by Gershon.AI - CLIENT - What - el1 · el2"; CLIENT = company,
@@ -20,14 +31,7 @@ never a person; task numbers / [prefixes] go to the footer. Spec: gershonconsult
 ❌  NOT LIVE: the API worker (api.linalysis.net, worker/) has no deploy workflow (deploy.yml only ships the Pages
     site) and li-health-weekly is a Supabase edge function (project zywlzopoxhkbblembkja) deployed by hand.
     Both need a manual deploy (Ariel / Charles).
-❌  worker/src/index.mjs (132 KB, too large for the connector route) still has old subjects. Ariel, in the
-    daily audit (~line 1907) and reportsSendNow (~line 1184), with mrGaSubject/mrClientOf from the monthly block:
-      tag = staleExt.length ? `⚠ ${staleExt.length} on old extension` : ''
-      nothing ran : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,['⚠ Nothing collected, daily job did not run', tag])
-      some empty  : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,[`⚠ ${didNotRun.length}/${accounts.length} accounts collected nothing`, tag])
-      incomplete  : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,[`⚠ ${problems}/${accounts.length} accounts incomplete`, `${totals.up} metrics up, ${totals.down} down`, tag])
-      all good    : mrGaSubject('Linalysis','All clients',`Daily collection ${reportDate}`,[`All ${accounts.length} accounts collected`, `${totals.up} metrics up, ${totals.down} down`, tag])
-      send-now    : mrGaSubject('Linalysis', mrClientOf(user.email, user.full_name), `${type === 'monthly' ? 'Monthly' : 'Weekly'} report ${today}`, [])
+✅  (superseded 2026-12-02) daily audit subject now done in worker/src/index.mjs; reportsSendNow is client-facing, skipped.
 NO  Version not bumped: version.txt is the SITE version and the site did not change.
 
 0. WHO YOU ARE READING THIS

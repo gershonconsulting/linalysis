@@ -27,4 +27,19 @@ check('no [Linalysis] prefix left in monthly subjects', !/`\[Linalysis\]/.test(b
 const health = fs.readFileSync(path.join(root, 'backend/supabase/li-health/functions/li-health-weekly/index.ts'), 'utf8');
 check('li-health subject uses gaSubject("Safety", "All clients", ...)', /const subject = gaSubject\("Safety", "All clients", `LinkedIn health \$\{date\}`/.test(health));
 check('li-health task number moved to footer', !/const subject = `\[11\]/.test(health) && /Task #11/.test(health));
+// worker/src/index.mjs daily collection audit (internal, report@): pure dailyAuditSubject() extracted from source.
+const wsrc = fs.readFileSync(path.join(root, 'worker/src/index.mjs'), 'utf8');
+const m = wsrc.match(/function dailyAuditSubject\([\s\S]*?\n}\n/);
+check('dailyAuditSubject present in worker', !!m);
+const actx = vm.createContext({});
+vm.runInContext(m[0] + '\n;this.f = dailyAuditSubject;', actx);
+const aud = actx.f;
+check('audit ok', aud({ reportDate: '2026-12-02', total: 7, didNotRun: 0, problems: 0, up: 12, down: 3, staleExt: 0 })
+  === 'Linalysis by Gershon.AI - All clients - Daily collection 2026-12-02 - All 7 accounts collected · 12 metrics up · 3 down');
+check('audit incomplete + old ext', aud({ reportDate: '2026-12-02', total: 7, didNotRun: 0, problems: 2, up: 1, down: 0, staleExt: 1 })
+  === 'Linalysis by Gershon.AI - All clients - Daily collection 2026-12-02 - ⚠ 2/7 accounts incomplete · 1 metrics up · 0 down · ⚠ 1 on old extension');
+check('audit some dark', aud({ reportDate: 'd', total: 7, didNotRun: 2, problems: 2, up: 0, down: 0, staleExt: 0 }).includes(' - ⚠ 2/7 accounts collected nothing · '));
+check('audit nothing collected', aud({ reportDate: 'd', total: 3, didNotRun: 3, problems: 3, up: 0, down: 0, staleExt: 0 })
+  === 'Linalysis by Gershon.AI - All clients - Daily collection d - ⚠ Nothing collected, the system did not do its daily job');
+check('no [Linalysis] bracket prefix in worker audit', !/subject = `\[Linalysis\]/.test(wsrc));
 process.exit(fail ? 1 : 0);
