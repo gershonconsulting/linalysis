@@ -1903,22 +1903,25 @@ async function runDailyDataAudit(env) {
   await env.KV.put('audit:daily:latest', auditKey, { expirationTtl: 90 * 86400 });
 
   const problems = counts.partial + counts.failed + counts.no_data;
-  const extTag = staleExt.length ? ` · ⚠ ${staleExt.length} on old extension` : '';
-  let subject;
-  if (didNotRun.length && didNotRun.length === accounts.length) {
-    subject = `[Linalysis] 🚨 NOTHING COLLECTED on ${reportDate} — the system did not do its daily job${extTag}`;
-  } else if (didNotRun.length) {
-    subject = `[Linalysis] 🚨 ${didNotRun.length}/${accounts.length} account(s) collected nothing on ${reportDate}${extTag}`;
-  } else if (problems) {
-    subject = `[Linalysis] ⚠ ${problems}/${accounts.length} accounts incomplete on ${reportDate} · ${totals.up} metrics up, ${totals.down} down${extTag}`;
-  } else {
-    subject = `[Linalysis] ✓ All ${accounts.length} accounts collected on ${reportDate} · ${totals.up} metrics up, ${totals.down} down${extTag}`;
-  }
+  const subject = dailyAuditSubject({ reportDate, total: accounts.length, didNotRun: didNotRun.length, problems, up: totals.up, down: totals.down, staleExt: staleExt.length });
   const html = renderAuditEmail(accounts, counts, reportDate, ctx);
 
   const delivery = await sendReportEmail(env, subject, html);
   await env.KV.put(auditKey + ':delivery', JSON.stringify(delivery), { expirationTtl: 90 * 86400 });
   return { auditKey, report_date: reportDate, counts, totals, delivery };
+}
+
+// Gershon.AI e-mail subject standard (Olivier, 2026-12-01): TOOL by Gershon.AI - CLIENT - What - el1 · el2
+// Internal daily collection audit (report@ recipients only). Pure function, extracted by test/subject-standard.test.js.
+function dailyAuditSubject({ reportDate, total, didNotRun, problems, up, down, staleExt }) {
+  const els = [];
+  if (didNotRun && didNotRun === total) els.push('⚠ Nothing collected, the system did not do its daily job');
+  else if (didNotRun) els.push(`⚠ ${didNotRun}/${total} accounts collected nothing`);
+  else if (problems) els.push(`⚠ ${problems}/${total} accounts incomplete`);
+  else els.push(`All ${total} accounts collected`);
+  if (!didNotRun || didNotRun !== total) els.push(`${up} metrics up`, `${down} down`);
+  if (staleExt) els.push(`⚠ ${staleExt} on old extension`);
+  return ['Linalysis by Gershon.AI', 'All clients', `Daily collection ${reportDate}`, els.join(' · ')].join(' - ');
 }
 
 async function sendReportEmail(env, subject, html) {
