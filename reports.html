@@ -105,7 +105,7 @@
         <div class="gen-card weekly">
           <div class="gen-cat">📨 Weekly recap</div>
           <div class="gen-title">Last 7 days</div>
-          <div class="gen-desc">Short narrative recap covering connection growth, profile views, SSI movement, and 1-3 quick action tips. Designed to read in 60 seconds.</div>
+          <div class="gen-desc">Personal and company metrics, observed changes, capture dates and collection gaps for the last 7 days.</div>
           <div class="gen-actions">
             <button class="gen-btn primary" onclick="generateReport('weekly')">Generate weekly</button>
             <button class="gen-btn ghost" onclick="emailReport('weekly')">Email it to me</button>
@@ -115,7 +115,7 @@
         <div class="gen-card monthly">
           <div class="gen-cat">📊 Monthly deep-dive</div>
           <div class="gen-title">Last 30 days</div>
-          <div class="gen-desc">Full monthly report with all metrics, year-over-year context, anomaly flags, and a prioritized 5-tip action plan. Perfect for client / stakeholder share.</div>
+          <div class="gen-desc">All 13 metrics with dated trends, coverage and actions to restore missing collection. Ready to share with clients or stakeholders.</div>
           <div class="gen-actions">
             <button class="gen-btn primary purple" onclick="generateReport('monthly')">Generate monthly</button>
             <button class="gen-btn ghost" onclick="emailReport('monthly')">Email it to me</button>
@@ -168,6 +168,7 @@
 <script src="/live-data.js"></script>
 <script src="/plan.js"></script>
 <script src="/stats-helpers.js"></script>
+<script src="/report-data.js"></script>
 <script src="/ai-insights.js"></script>
 <script src="/api.js"></script>
 <script src="/nav.js" defer></script>
@@ -191,7 +192,7 @@ function renderHistory(){
     return '<div class="history-row">' +
       '<span style="font-size:18px">'+icon+'</span>' +
       '<span class="history-pill '+r.type+'">'+r.type+'</span>' +
-      '<div><div style="font-weight:700;font-size:13px">'+r.title+'</div><div class="history-status '+(r.emailed?'sent':'')+'">'+statusLabel+'</div></div>' +
+      '<div><div style="font-weight:700;font-size:13px">'+reportEscape(r.title)+'</div><div class="history-status '+(r.emailed?'sent':'')+'">'+statusLabel+'</div></div>' +
       '<button class="history-action" onclick="viewReport('+idx+')">View</button>' +
       '<button class="history-action" onclick="downloadHistoricPdf('+idx+')">Download PDF</button>' +
       '<button class="history-action danger" onclick="removeReport('+idx+')">Delete</button>' +
@@ -200,51 +201,32 @@ function renderHistory(){
 }
 
 function buildReport(type){
-  if (!window.Stats) return null;
-  var latest = Stats.lastDate();
-  var range = type === 'weekly' ? 7 : 30;
-  var label = type === 'weekly' ? 'Weekly recap' : 'Monthly deep-dive';
-  var d = Stats.delta('connections', range) || {change:0, pct:0, end:0};
-  var dViews = Stats.delta('views', range) || {change:0};
-  var dSSI = Stats.delta('ssi', range) || {change:0};
-  var dInv = Stats.delta('invitations', range) || {change:0};
-  var dCo  = Stats.delta('co_followers', range) || {change:0, pct:0};
-  var dImp = Stats.delta('co_impressions', range) || {change:0};
-  var recap = window.AI && AI.recap ? AI.recap() : null;
-  var recs  = window.AI && AI.recommendations ? AI.recommendations(type === 'weekly' ? 3 : 5) : [];
-  var anomalies = window.AI && AI.anomalyAlerts ? AI.anomalyAlerts(range * 2) : [];
-
-  var kpis = [
-    { label: 'Connections',                value: fmt(d.end), delta: d.change, dir: d.change >= 0 ? 'up' : 'down', sub: (d.pct||0).toFixed(1) + '%' },
-    { label: 'Profile views',              value: fmt(Stats.latest('views')), delta: dViews.change, dir: dViews.change >= 0 ? 'up' : 'down' },
-    { label: 'SSI overall',                value: Stats.latest('ssi'), delta: dSSI.change, dir: dSSI.change >= 0 ? 'up' : 'down', sub: 'pts' },
-    { label: 'Pending invitations',        value: fmt(Stats.latest('invitations')), delta: dInv.change, dir: dInv.change >= 0 ? 'up' : 'down' },
-    { label: 'Company followers',          value: fmt(Stats.latest('co_followers')), delta: dCo.change, dir: dCo.change >= 0 ? 'up' : 'down', sub: (dCo.pct||0).toFixed(1) + '%' },
-    { label: 'Company reach (impressions)',value: fmt(Stats.latest('co_impressions')), delta: dImp.change, dir: dImp.change >= 0 ? 'up' : 'down' }
-  ];
-
-  return {
-    type: type,
-    title: label + ' — ' + fdate(latest),
-    generatedAt: new Date().toISOString(),
-    period: { from: Stats.dates()[Math.max(0, Stats.dates().length - range - 1)], to: latest, days: range },
-    kpis: kpis,
-    narrative: recap ? recap.paragraphs : [],
-    headline: recap ? recap.headline : '',
-    tips: recs,
-    anomalies: anomalies.slice(0, type === 'weekly' ? 3 : 8),
-    streak: recap ? recap.streak : null,
-    full_name: (window.LINALYSIS_DATA && LINALYSIS_DATA.meta && LINALYSIS_DATA.meta.full_name) || 'You'
-  };
+  return window.ReportData ? ReportData.build(type) : null;
 }
 
+function reportEscape(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function reportDetailHtml(r){
+  if (!r.metrics) return '';
+  function trend(m){
+    if (!m.points.length) return 'No observations';
+    var vals = m.points.map(function(p){return p.value;});
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var xy = m.points.map(function(p){return [4 + (Date.parse(p.date)-Date.parse(r.period.from))/(r.period.days*86400000)*132, 32-(p.value-lo)/(hi-lo||1)*26];});
+    // Separate dots retain gaps instead of implying daily collection between captures.
+    return '<svg width="140" height="36" viewBox="0 0 140 36" role="img" aria-label="'+reportEscape(m.label)+' dated observations">'+xy.map(function(p){return '<circle cx="'+p[0]+'" cy="'+p[1]+'" r="2.5" fill="#0a66c2" />';}).join('')+'</svg>';
+  }
+  return '<div class="rpt-section"><h2>Metric coverage and trends</h2><p>Each dot is a captured snapshot. A blank metric requires collection, and a single snapshot cannot establish growth.</p><table class="rpt-table"><thead><tr><th>Metric</th><th>First → latest</th><th>Change</th><th>Captures / dates</th><th>Trend</th></tr></thead><tbody>'+r.metrics.map(function(m){
+    var status = m.count ? m.count+' · '+m.from+' → '+m.to : (m.lastCapture ? 'Stale · last '+m.lastCapture : 'Never captured');
+    return '<tr><td>'+reportEscape(m.label)+'</td><td>'+fmt(m.first)+' → '+fmt(m.value)+'</td><td>'+sign(m.change)+'</td><td>'+status+'</td><td>'+trend(m)+'</td></tr>';
+  }).join('')+'</tbody></table></div>';
+}
 function reportHtml(r){
   var kpis = r.kpis.map(function(k){
-    return '<div class="rpt-kpi"><div class="rpt-kpi-label">'+k.label+'</div><div class="rpt-kpi-value">'+k.value+'</div><div class="rpt-kpi-delta '+k.dir+'">'+(k.dir==='up'?'▲ ':'▼ ')+sign(k.delta)+(k.sub?' ('+k.sub+')':'')+'</div></div>';
+    return '<div class="rpt-kpi"><div class="rpt-kpi-label">'+k.label+'</div><div class="rpt-kpi-value">'+k.value+'</div><div class="rpt-kpi-delta '+k.dir+'">'+(k.delta == null ? 'Comparison unavailable' : (k.delta > 0 ? '▲ ' : k.delta < 0 ? '▼ ' : '') + sign(k.delta))+(k.sub?' ('+k.sub+')':'')+'</div></div>';
   }).join('');
-  var narrative = (r.narrative||[]).map(function(p){ return '<p>'+p+'</p>'; }).join('');
+  var narrative = (r.narrative||[]).map(function(p){ return '<p>'+reportEscape(p)+'</p>'; }).join('');
   var tips = (r.tips||[]).map(function(t,i){
-    return '<div class="rpt-tip"><div class="num-circle">'+(i+1)+'</div><div><div class="tip-title">'+t.title+'</div><div class="tip-body">'+t.body+'</div></div></div>';
+    return '<div class="rpt-tip"><div class="num-circle">'+(i+1)+'</div><div><div class="tip-title">'+reportEscape(t.title)+'</div><div class="tip-body">'+reportEscape(t.body)+'</div></div></div>';
   }).join('');
   var anomalyRows = (r.anomalies||[]).length
     ? '<table class="rpt-table"><thead><tr><th>Date</th><th>Metric</th><th class="num">Δ</th></tr></thead><tbody>' +
@@ -253,15 +235,16 @@ function reportHtml(r){
         return '<tr><td>'+fdate(a.date)+'</td><td>'+a.label+'</td><td class="num '+dir+'">'+(a.direction==='up'?'+':'−')+fmt(Math.abs(a.delta))+'</td></tr>';
       }).join('') +
       '</tbody></table>'
-    : '<p style="font-size:13px;color:#6e6e73;margin:0">No anomalies in the last '+(r.period.days*2)+' days. Numbers moving within normal ranges.</p>';
+    : '<p style="font-size:13px;color:#6e6e73;margin:0">No anomaly analysis included. Missing captures do not establish stable performance.</p>';
 
   return '<div class="rpt">' +
     '<div class="rpt-hero">' +
-      '<h1>'+r.title+'</h1>' +
-      '<p>'+fdate(r.period.from)+' → '+fdate(r.period.to)+' · For '+r.full_name+' · Generated '+new Date(r.generatedAt).toLocaleString()+'</p>' +
+      '<h1>'+reportEscape(r.title)+'</h1>' +
+      '<p>'+fdate(r.period.from)+' → '+fdate(r.period.to)+' · For '+reportEscape(r.full_name)+' · Generated '+new Date(r.generatedAt).toLocaleString()+'</p>' +
     '</div>' +
     (r.headline ? '<div class="rpt-narrative"><p style="font-size:15px;font-weight:700;margin-bottom:10px">'+r.headline+'</p>'+narrative+'</div>' : '') +
     '<div class="rpt-section"><h2>Headline metrics</h2><div class="rpt-kpi-grid">'+kpis+'</div></div>' +
+    reportDetailHtml(r) +
     (tips ? '<div class="rpt-section"><h2>Top '+(r.tips.length)+' actions</h2>'+tips+'</div>' : '') +
     '<div class="rpt-section"><h2>Anomaly flags</h2>'+anomalyRows+'</div>' +
     (r.streak ? '<div class="rpt-section"><h2>Current streaks</h2><p style="font-size:13px;color:#4a4a4f;margin:0">Active connection streak: <strong>'+r.streak.days+' days</strong> (no decline since '+fdate(r.streak.from)+').</p></div>' : '') +
@@ -345,7 +328,7 @@ function emailReport(type){
       if (idx >= 0) hist[idx] = r;
       saveHistory(hist);
       renderHistory();
-      toast(resp.sent ? 'Emailed' : 'Queued (mailer not configured)');
+      toast(resp.sent ? 'Accepted by the email service' : (resp.note || 'Email was not sent'));
     }).catch(function(err){
       if (err.status === 401) toast('Sign in to email reports');
       else toast('Email failed: ' + ((err.body && err.body.message) || err.error || ''));

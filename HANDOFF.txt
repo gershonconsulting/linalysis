@@ -1,4 +1,36 @@
 ================================================================
+2026-12-04 - Collection and report coverage improvements (review branch)
+================================================================
+GREEN CHECK - implemented and regression-tested on codex/collection-report-coverage:
+  * Dashboard now draws connChart, ssiChart and indChart. The old renderer targeted
+    retired hero-chart IDs absent from the HTML, leaving all three real charts blank.
+  * Shared Stats reads refreshed data; sparse metrics retain their last observation;
+    missing values do not become zero growth; velocity uses actual calendar days.
+  * Company charts redraw on live refresh, show individual observations and explain
+    missing captures. No inferred visitor-to-follower conversion from unmatched windows.
+  * Browser reports include all 13 metrics, dated dot trends, capture counts, observed
+    changes, stale/missing flags and collection actions. No canned performance claims.
+  * Monthly email body now includes all 6 company metrics with dates and coverage.
+    Existing one-page personal PDF is unchanged; company detail is in the email body.
+  * On-demand email contains server-read metrics and only says sent after mail-service
+    acceptance. Rejected/skipped ingests no longer reset the extension catch-up timer.
+  * Collector retries partial highlights, preserving already captured fields; daily
+    audit reads the actual co_followers/co_visitors/co_updates/co_search receipts.
+  * Site version 0.3.10; extension source/ZIP version 0.3.8.
+Validation: test/report-coverage.test.js, test/company-render.test.js,
+  test/collection-delivery.test.js, linalysis-extension/test/partial-capture.test.js,
+  plus existing metrics/i18n/SSI/network/version/health/subject regression suites.
+RED CROSS - not deployed or verified against the live Amphasys account:
+  1. Website: review/merge branch to trigger existing Pages deployment.
+  2. Server: compare against LIVE worker before applying changes. Live contains
+     paste-in patches absent from worker/src/index.mjs; do not overwrite it blindly.
+     Monthly block is separately pasted into live worker; no worker deploy workflow.
+  3. Extension: publish/sign 0.3.8 and update signed CRX/feed together; current
+     extension/updates.xml and CRX intentionally remain at 0.3.7 until signed release.
+     The existing website workflow builds the 0.3.8 ZIP from source on merge.
+Amphasys test fixture is synthetic, not an audit or recovery of production history.
+
+================================================================
 HANDOFF.txt  -  linalysis
 Written by: Claude (Anthropic) - token-limit handoff protocol
 Date: 2026-09-09

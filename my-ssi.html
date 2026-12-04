@@ -501,6 +501,7 @@ function render() {
   renderRecommendations({ brand: brand, prospecting: prospecting, insights: insights, relationships: relationships, industry: ssiInd, network: ssiNet });
 
   // Trend chart — SSI overall
+  ['ssi-trend','ssi-subs'].forEach(function(id){ var old = Chart.getChart(document.getElementById(id)); if (old) old.destroy(); });
   var ssiSeries = (m.ssi || []).map(function(v){ return v; });
   var trendDates = dates.map(shortDate);
   new Chart(document.getElementById('ssi-trend'), {
@@ -521,10 +522,10 @@ function render() {
   new Chart(document.getElementById('ssi-subs'), {
     type: 'line',
     data: { labels: trendDates, datasets: [
-      { label:'Brand', data: m.ssi_brand || [], borderColor: subColors.brand, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true },
-      { label:'People', data: m.ssi_prospecting || [], borderColor: subColors.prospecting, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true },
-      { label:'Insights', data: m.ssi_insights || [], borderColor: subColors.insights, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true },
-      { label:'Relationships', data: m.ssi_relationships || [], borderColor: subColors.relationships, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true },
+      { label:'Brand', data: m.ssi_brand || [], borderColor: subColors.brand, borderWidth: 2, tension: 0.3, pointRadius: 3, spanGaps: true },
+      { label:'People', data: m.ssi_prospecting || [], borderColor: subColors.prospecting, borderWidth: 2, tension: 0.3, pointRadius: 3, spanGaps: true },
+      { label:'Insights', data: m.ssi_insights || [], borderColor: subColors.insights, borderWidth: 2, tension: 0.3, pointRadius: 3, spanGaps: true },
+      { label:'Relationships', data: m.ssi_relationships || [], borderColor: subColors.relationships, borderWidth: 2, tension: 0.3, pointRadius: 3, spanGaps: true },
     ] },
     options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:true,position:'bottom',labels:{font:{size:11}, boxWidth:12}},tooltip:{intersect:false,mode:'index'}}, scales:{ x:{grid:{display:false},ticks:{color:'#9ca3af',font:{size:10},maxTicksLimit:8}}, y:{ min:0, max:25, grid:{color:'#f1f1f3'}, ticks:{color:'#9ca3af',font:{size:10}} } } }
   });

@@ -59,6 +59,8 @@
   Cache-Control: no-cache
 /stats-helpers.js
   Cache-Control: no-cache
+/report-data.js
+  Cache-Control: no-cache
 /live-data.js
   Cache-Control: no-cache
 /api.js
