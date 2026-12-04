@@ -930,6 +930,13 @@ async function postMetrics(page, data) {
       return { ok: false, error: 'api_error', http_status: resp.status };
     }
     const json = await resp.json();
+    // HTTP 200 can still mean every value was rejected by the server's quality
+    // guard. Do not record a successful capture or postpone catch-up in that case.
+    if (!(json.inserted > 0 || json.updated > 0)) {
+      const why = 'No metrics stored: ' + ((json.errors || []).join('; ') || 'the server skipped this capture.');
+      await reportCollect({ page, ok: false, error: why.slice(0, 1000), url: probe && probe.url });
+      return { ok: false, error: 'no_values_stored', response: json };
+    }
     await log('info', 'metrics:ok', { page, keys: valueKeys, inserted: json.inserted, updated: json.updated });
     await noteDataCaptured();
     // A page that actually yielded values is proof the LinkedIn session is alive. Reporting the
@@ -937,7 +944,8 @@ async function postMetrics(page, data) {
     // re-alerting on a problem that fixed itself the moment someone signed back in.
     await reportLinkedInStatus(true, { page, url: probe && probe.url });
     await reportCollect({
-      page, ok: true, values: valueKeys,
+      page, ok: !json.held, values: valueKeys,
+      error: json.held ? 'Partial capture: ' + (json.errors || []).join('; ').slice(0, 900) : undefined,
       url: probe && probe.url, text_len: probe && probe.len,
       visible: probe ? probe.vis === 'visible' : null,
       // Present only when the page's PRIMARY field did not resolve — a partial capture is still a

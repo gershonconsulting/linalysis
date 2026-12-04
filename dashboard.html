@@ -291,106 +291,43 @@
       }
     } catch(e) { console.error('quick take', e); }
 
-    // Hero interactive chart — connections + SSI, last 24 months
-    try {
-      if (!window.Stats || !window.LINALYSIS_DATA) throw new Error('no data');
-      var dates = Stats.dates(), conn = Stats.series('connections'), ssi = Stats.series('ssi');
-      var monthly = {};
-      for (var i = 0; i < dates.length; i++) {
-        var ym = dates[i].slice(0, 7);
-        monthly[ym] = { date: dates[i], conn: conn[i], ssi: ssi[i] };
-      }
-      var keys = Object.keys(monthly).sort().slice(-24);
-      var labels = keys.map(function(k){ return new Date(k+'-01T00:00:00Z').toLocaleDateString('en-US',{month:'short',year:'2-digit'}); });
-      var connData = keys.map(function(k){ return monthly[k].conn; });
-      var ssiData  = keys.map(function(k){ return monthly[k].ssi;  });
-      var fmt = function(n){ return Number(n).toLocaleString('en-US'); };
-      var host = document.getElementById('hero-chart-wrap');
-      var readout = document.getElementById('hero-readout');
-      var heroChart;
-
-      function buildHeroChart() {
-        heroChart = new Chart(document.getElementById('hero-chart'), {
-          type: 'line',
-          data: { labels: labels, datasets: [
-            { label: 'Connections', data: connData, yAxisID: 'y',  borderColor: '#FE1B04', backgroundColor: 'rgba(254,27,4,0.08)', borderWidth: 2.5, tension: 0.35, pointRadius: 0, pointHoverRadius: 6, pointHoverBackgroundColor: '#FE1B04', pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2, fill: true },
-            { label: 'SSI',         data: ssiData,  yAxisID: 'y1', borderColor: '#0a66c2', borderDash: [6,4], borderWidth: 2.5, tension: 0.35, pointRadius: 0, pointHoverRadius: 6, pointHoverBackgroundColor: '#0a66c2', pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2, fill: false }
-          ]},
-          options: {
-            responsive: true, maintainAspectRatio: false,
-            animation: { duration: 1100, easing: 'easeOutQuart' },
-            interaction: { mode: 'index', intersect: false, axis: 'x' },
-            plugins: {
-              legend: { display: false },
-              tooltip: {
-                backgroundColor: '#1d1d1f', titleColor: '#fff', bodyColor: '#fff', padding: 11, cornerRadius: 8,
-                callbacks: {
-                  title: function(items){ return items[0].label; },
-                  label: function(c) {
-                    var prev = c.dataIndex > 0 ? c.dataset.data[c.dataIndex-1] : c.parsed.y;
-                    var d = c.parsed.y - prev;
-                    var sign = d >= 0 ? '+' : '';
-                    if (c.dataset.label === 'Connections')
-                      return ' Connections: ' + fmt(c.parsed.y) + (c.dataIndex > 0 ? '  (' + sign + fmt(d) + ')' : '');
-                    return ' SSI: ' + c.parsed.y + (c.dataIndex > 0 ? '  (' + sign + d + ' pts)' : '');
-                  }
-                }
-              }
-            },
-            onHover: function(e, active) {
-              if (active && active.length) {
-                var i = active[0].index;
-                readout.textContent = labels[i] + '  ·  ' + fmt(connData[i]) + ' conn  ·  SSI ' + ssiData[i];
-              } else readout.textContent = '';
-            },
-            scales: {
-              x: { grid: { display: false }, ticks: { color: '#9ca3af', font: { size: 10 }, maxTicksLimit: 8, autoSkipPadding: 14 } },
-              y: { position: 'left',  grid: { color: '#f1f1f3' }, ticks: { color: '#FE1B04', font: { size: 10 }, callback: function(v){ return (v/1000).toFixed(1) + 'k'; } } },
-              y1:{ position: 'right', grid: { display: false }, ticks: { color: '#0a66c2', font: { size: 10 } } }
-            }
-          }
-        });
-      }
-
-      var io = new IntersectionObserver(function(entries, obs) {
-        entries.forEach(function(e) {
-          if (e.isIntersecting) {
-            host.style.opacity = '1';
-            host.style.transform = 'translateY(0)';
-            if (!heroChart) buildHeroChart();
-            obs.disconnect();
-          }
-        });
-      }, { threshold: 0.15 });
-      io.observe(host);
-      setTimeout(function() {
-        if (!heroChart && host.getBoundingClientRect().top < window.innerHeight) {
-          host.style.opacity = '1';
-          host.style.transform = 'translateY(0)';
-          buildHeroChart();
+    // Draw the canvases present in this dashboard (the retired hero-chart IDs
+    // left every visible dashboard chart blank).
+    function renderDashboardCharts() {
+      if (!window.Stats || typeof Chart === 'undefined') return;
+      var definitions = [
+        { id: 'connChart', days: 30, keys: ['connections'], labels: ['Connections'], colors: ['#FE1B04'] },
+        { id: 'ssiChart', keys: ['ssi'], labels: ['SSI'], colors: ['#0a66c2'] },
+        { id: 'indChart', keys: ['ssi_industry','ssi_network'], labels: ['Industry rank','Network rank'], colors: ['#7a48a8','#16a34a'] }
+      ];
+      definitions.forEach(function(def){
+        var canvas = document.getElementById(def.id); if (!canvas) return;
+        var old = Chart.getChart(canvas); if (old) old.destroy();
+        var note = canvas.parentNode.querySelector('.collection-note'); if (note) note.remove();
+        var slices = def.keys.map(function(key){return Stats.sliceSeries(key,def.days || 90);});
+        var hasData = slices.some(function(s){return s.values.some(function(v){return v != null;});});
+        canvas.hidden = !hasData;
+        if (!hasData) {
+          note = document.createElement('div'); note.className = 'collection-note';
+          note.style.cssText = 'padding:24px;color:#6e6e73;line-height:1.6';
+          note.textContent = 'No captures for these metrics in this window. Check collection in My Account.';
+          canvas.parentNode.appendChild(note); return;
         }
-      }, 400);
-
-      var first = connData[0], last = connData[connData.length - 1];
-      var connDelta = last - first, connPct = first ? (connDelta / first * 100) : 0;
-      var bestIdx = 0, bestDelta = 0;
-      for (var j = 1; j < connData.length; j++) {
-        var dd = connData[j] - connData[j - 1];
-        if (dd > bestDelta) { bestDelta = dd; bestIdx = j; }
-      }
-      var avgDelta = Math.round(connDelta / Math.max(1, connData.length - 1));
-      var ssiD = ssiData[ssiData.length - 1] - ssiData[0];
-      var col = function(v) { return v >= 0 ? '#057642' : '#cc1016'; };
-      document.getElementById('hero-stats').innerHTML =
-        '<div style="background:var(--bg);border-radius:10px;padding:10px 14px"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em">Connections, latest</div><div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;margin-top:2px">' + fmt(last) + '</div><div style="font-size:11px;color:' + col(connDelta) + '">' + (connDelta >= 0 ? '+' : '') + fmt(connDelta) + ' (' + (connPct >= 0 ? '+' : '') + connPct.toFixed(1) + '%)</div></div>' +
-        '<div style="background:var(--bg);border-radius:10px;padding:10px 14px"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em">SSI, latest</div><div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;margin-top:2px">' + ssiData[ssiData.length - 1] + '</div><div style="font-size:11px;color:' + col(ssiD) + '">' + (ssiD >= 0 ? '+' : '') + ssiD + ' pts in 24mo</div></div>' +
-        '<div style="background:var(--bg);border-radius:10px;padding:10px 14px"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em">Best month</div><div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;margin-top:2px">+' + fmt(bestDelta) + '</div><div style="font-size:11px;color:var(--text-muted)">' + labels[bestIdx] + '</div></div>' +
-        '<div style="background:var(--bg);border-radius:10px;padding:10px 14px"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em">Avg / month</div><div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;margin-top:2px">+' + fmt(avgDelta) + '</div><div style="font-size:11px;color:var(--text-muted)">over ' + keys.length + ' months</div></div>';
-    } catch (e) {
-      console.error('hero chart', e);
-      var h = document.getElementById('hero-chart-wrap');
-      if (h) h.style.display = 'none';
+        new Chart(canvas, {
+          type: 'line',
+          data: { labels: slices[0].dates, datasets: slices.map(function(s,i){return {
+            label: def.labels[i], data: s.values, borderColor: def.colors[i], borderWidth: 2,
+            pointRadius: 3, pointHoverRadius: 5, spanGaps: false, tension: 0.2
+          };}) },
+          options: { responsive:true, maintainAspectRatio:false,
+            plugins:{legend:{display:def.keys.length>1}},
+            scales:{x:{ticks:{maxTicksLimit:6}},y:{ticks:{precision:0}}}
+          }
+        });
+      });
     }
+    renderDashboardCharts();
+    window.addEventListener('linalysisDataReady', renderDashboardCharts);
 
     // Record strip (all tiers)
     try {

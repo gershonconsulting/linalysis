@@ -68,13 +68,13 @@
       var arr = new Array(dates.length);
       for (var i = 0; i < dates.length; i++) {
         var v = byDate[dates[i]][apiKey];
-        arr[i] = v == null ? null : v;
+        arr[i] = v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
       }
       metrics[outKey] = arr;
     }
     var built = {
       dates: dates, metrics: metrics,
-      meta: { first_date: dates[0], last_date: dates[dates.length - 1], total_days: dates.length, owner_email: email, source: 'live-api', company_id: (co && co.company_id) || null },
+      meta: { first_date: dates[0], last_date: dates[dates.length - 1], total_days: dates.length, owner_email: email, source: 'live-api', company_id: (co && co.company_id) || null, company_name: (co && co.company_name) || null, full_name: (co && co.full_name) || null },
       insights: [],
     };
     // Cache for next page load

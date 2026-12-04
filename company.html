@@ -61,7 +61,7 @@
           <a class="co-src" data-co-tab="followers" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:11px;font-weight:600;color:#0a66c2;text-decoration:none">Source: LinkedIn — Company Page analytics ↗</a>
         </div>
         <div class="card">
-          <div class="card-header"><h3>Unique visitors vs New followers</h3><span class="muted">7-day rolling avg</span></div>
+          <div class="card-header"><h3>Unique visitors and new followers</h3><span class="muted">7-capture rolling avg · LinkedIn windows</span></div>
           <div class="chart-wrap"><canvas id="ch-visitors"></canvas></div>
           <a class="co-src" data-co-tab="visitors" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:11px;font-weight:600;color:#0a66c2;text-decoration:none">Source: LinkedIn — Company Page analytics ↗</a>
         </div>
@@ -78,7 +78,7 @@
       <!-- New followers detail -->
       <div class="section-title" style="margin-top:24px">Growth velocity</div>
       <div class="grid cols-2">
-        <div class="card"><div class="card-header"><h3>New followers per day</h3><span class="muted">90d</span></div><div class="chart-wrap"><canvas id="ch-newf"></canvas></div><a class="co-src" data-co-tab="followers" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:11px;font-weight:600;color:#0a66c2;text-decoration:none">Source: LinkedIn — Company Page analytics ↗</a></div>
+        <div class="card"><div class="card-header"><h3>New followers (LinkedIn window)</h3><span class="muted">90d</span></div><div class="chart-wrap"><canvas id="ch-newf"></canvas></div><a class="co-src" data-co-tab="followers" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:11px;font-weight:600;color:#0a66c2;text-decoration:none">Source: LinkedIn — Company Page analytics ↗</a></div>
         <div class="card"><div class="card-header"><h3>Visitor → follower conversion</h3><span class="muted">% who became a follower</span></div><div class="chart-wrap"><canvas id="ch-conv"></canvas></div><a class="co-src" data-co-tab="visitors" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:11px;font-weight:600;color:#0a66c2;text-decoration:none">Source: LinkedIn — Company Page analytics ↗</a></div>
       </div>
 
@@ -137,8 +137,9 @@
 <script src="/api.js"></script>
 <script src="/nav.js" defer></script>
 <script>
-(function() {
+function renderCompany() {
   if (!window.Stats || !window.LINALYSIS_DATA) return;
+  document.querySelectorAll('.chart-wrap canvas').forEach(function(c){ var old = Chart.getChart(c); if (old) old.destroy(); c.hidden = false; var note = c.parentNode.querySelector('.collection-note'); if(note) note.remove(); });
   var fmt = function(n) { if (n == null || isNaN(n)) return '—'; return Number(n).toLocaleString('en-US'); };
   var sign = function(n) { if (n == null || isNaN(n)) return '—'; return (n > 0 ? '+' : '') + fmt(n); };
   var pct = function(n) { if (n == null || isNaN(n)) return '—'; return (n > 0 ? '+' : '') + n.toFixed(1) + '%'; };
@@ -146,35 +147,37 @@
   document.getElementById('co-name').textContent = meta.company_name || meta.full_name && (meta.full_name + ' · Company') || 'Your company page';
 
   // KPI strip
-  var latest = Stats.latest('co_followers');
-  var d30 = Stats.delta('co_followers', 30) || { change: 0, pct: 0 };
-  var visitors = Stats.latest('co_visitors');
-  var imps = Stats.latest('co_impressions');
-  var newF7 = (Stats.delta('co_followers', 7) || { change: 0 }).change;
-  var visit30Avg = (function(){ var s = Stats.sliceSeries('co_visitors', 30).values; if(!s.length) return 0; return s.reduce(function(a,b){return a+(b||0)},0)/s.length; })();
-  var conv = visit30Avg > 0 ? (newF7 / 7 / visit30Avg * 100) : 0;
-
-  document.getElementById('kpi-row').innerHTML = [
-    '<div class="kpi"><div class="kpi-label">Followers</div><div class="kpi-value">' + fmt(latest) + '</div><div class="kpi-delta ' + (d30.change >= 0 ? 'up' : 'down') + '">' + (d30.change >= 0 ? '▲' : '▼') + ' ' + fmt(Math.abs(d30.change)) + ' (' + pct(d30.pct) + ')</div><div class="kpi-sub">30-day growth</div></div>',
-    '<div class="kpi"><div class="kpi-label">Unique visitors</div><div class="kpi-value">' + fmt(visitors) + '</div><div class="kpi-delta">per day</div><div class="kpi-sub">latest snapshot</div></div>',
-    '<div class="kpi"><div class="kpi-label">Post impressions</div><div class="kpi-value">' + fmt(imps) + '</div><div class="kpi-delta">per day</div><div class="kpi-sub">organic reach</div></div>',
-    '<div class="kpi"><div class="kpi-label">Visitor → follower</div><div class="kpi-value">' + (conv.toFixed(1)) + '%</div><div class="kpi-delta ' + (conv > 5 ? 'up' : 'flat') + '">conversion</div><div class="kpi-sub">' + (conv > 5 ? 'above industry avg' : 'industry avg ~5%') + '</div></div>',
-  ].join('');
+  var fields = ['co_followers','co_visitors','co_impressions','co_search'];
+  document.getElementById('kpi-row').innerHTML = fields.map(function(key){
+    var c = Stats.coverage(key), d = Stats.delta(key,30);
+    return '<div class="kpi"><div class="kpi-label">'+Stats.METRICS[key].label+'</div><div class="kpi-value">'+fmt(Stats.latest(key))+'</div><div class="kpi-delta">'+(d ? sign(d.change)+' observed change' : 'Comparison unavailable')+'</div><div class="kpi-sub">'+(c.last ? 'Last captured '+c.last : 'Not collected yet')+'</div></div>';
+  }).join('');
 
   // Charts
   var ChartOpts = {
     responsive: true, maintainAspectRatio: false,
+    elements: { point: { radius: 3, hoverRadius: 5 } },
     plugins: { legend: { display: false } },
     scales: {
       x: { grid: { display: false }, ticks: { color: '#9ca3af', font: { size: 10 }, maxTicksLimit: 6 } },
       y: { grid: { color: '#f1f1f3' }, ticks: { color: '#9ca3af', font: { size: 10 } } }
     }
   };
+  function emptyChart(id, values, key) {
+    if (values.some(function(v){return v != null && Number.isFinite(v);})) return false;
+    var canvas = document.getElementById(id); canvas.hidden = true;
+    var note = document.createElement('div'); note.className = 'collection-note'; note.style.cssText = 'padding:24px;color:#6e6e73;line-height:1.6';
+    var c = Stats.coverage(key);
+    note.textContent = c.last ? 'No captures in this window. Last captured '+c.last+'. ' : 'This metric has not been collected. ';
+    var link = document.createElement('a'); link.href='/account.html'; link.textContent='Check collection and the selected company Page.'; note.appendChild(link); canvas.parentNode.appendChild(note);
+    return true;
+  }
   function lineChart(id, range, key, color) {
     var s = Stats.sliceSeries(key, range);
+    if (emptyChart(id, s.values, key)) return;
     new Chart(document.getElementById(id), {
       type: 'line',
-      data: { labels: s.dates.map(function(d){return d.slice(5)}), datasets: [{ data: s.values, borderColor: color, backgroundColor: color + '22', fill: true, borderWidth: 2, tension: 0.3, pointRadius: 0 }] },
+      data: { labels: s.dates.map(function(d){return d.slice(5)}), datasets: [{ data: s.values, borderColor: color, backgroundColor: color + '22', fill: true, borderWidth: 2, tension: 0.3, pointRadius: 3 }] },
       options: ChartOpts
     });
   }
@@ -185,30 +188,24 @@
   lineChart('ch-clicks',      90, 'co_clicks',        '#555555');
   lineChart('ch-newf',        90, 'co_new_followers', '#2ca02c');
 
-  // Visitors vs New followers (dual axis, smoothed)
+  // Visitors and new followers (dual axis, smoothed)
   var vSlice = Stats.sliceSeries('co_visitors', 90);
   var nSlice = Stats.sliceSeries('co_new_followers', 90);
   var visAvg = Stats.rollingAverage(vSlice.values, 7);
   var nfAvg  = Stats.rollingAverage(nSlice.values, 7);
-  new Chart(document.getElementById('ch-visitors'), {
+  if (!emptyChart('ch-visitors', visAvg.concat(nfAvg), 'co_visitors')) new Chart(document.getElementById('ch-visitors'), {
     type: 'line',
     data: { labels: vSlice.dates.map(function(d){return d.slice(5)}), datasets: [
-      { label: 'Visitors',     data: visAvg, borderColor:'#0a66c2', borderWidth: 2, pointRadius: 0, yAxisID: 'y',  tension: 0.3 },
-      { label: 'New followers',data: nfAvg,  borderColor:'#2ca02c', borderWidth: 2, pointRadius: 0, yAxisID: 'y1', tension: 0.3 }
+      { label: 'Visitors',     data: visAvg, borderColor:'#0a66c2', borderWidth: 2, pointRadius: 3, yAxisID: 'y',  tension: 0.3 },
+      { label: 'New followers',data: nfAvg,  borderColor:'#2ca02c', borderWidth: 2, pointRadius: 3, yAxisID: 'y1', tension: 0.3 }
     ]},
     options: { ...ChartOpts, plugins: { legend: { display: true, position: 'top', labels: { font: { size: 11 } } } },
       scales: { x: ChartOpts.scales.x, y: { position: 'left', beginAtZero: true, ticks: { color:'#0a66c2', font:{size:10} } }, y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { color:'#2ca02c', font:{size:10} } } }
     }
   });
 
-  // Conversion line (rolling new_followers / visitors)
-  var convSeries = vSlice.values.map(function(v, i) { return v > 0 ? (nSlice.values[i] / v) * 100 : 0; });
-  var convAvg = Stats.rollingAverage(convSeries, 7);
-  new Chart(document.getElementById('ch-conv'), {
-    type: 'line',
-    data: { labels: vSlice.dates.map(function(d){return d.slice(5)}), datasets: [{ data: convAvg, borderColor: '#9333ea', backgroundColor: 'rgba(147,51,234,0.15)', fill: true, borderWidth: 2, tension: 0.3, pointRadius: 0 }] },
-    options: { ...ChartOpts, scales: { ...ChartOpts.scales, y: { ...ChartOpts.scales.y, ticks: { ...ChartOpts.scales.y.ticks, callback: function(v){return v.toFixed(1) + '%'} } } } }
-  });
+  emptyChart('ch-conv', [], 'co_visitors');
+  document.querySelector('#ch-conv').parentNode.querySelector('.collection-note').textContent = 'Conversion is unavailable: visitor and new-follower snapshots do not establish matching daily reporting periods.';
 
   // Metrics table
   var rows = [
@@ -229,19 +226,9 @@
     return '<tr><td><strong>' + r.label + '</strong></td><td style="text-align:right;font-variant-numeric:tabular-nums">' + fmt(l) + '</td><td style="text-align:right">' + colored(d7) + '</td><td style="text-align:right">' + colored(d30) + '</td><td style="text-align:right">' + colored(d90) + '</td><td style="text-align:right;color:var(--text-muted);font-variant-numeric:tabular-nums">' + fmt(peak.value) + ' <span style="font-size:10px">(' + (peak.date ? peak.date.slice(0,10) : '—') + ')</span></td></tr>';
   }).join('');
 
-  // AI commentary (Gold)
-  if (window.Plan && window.Plan.allows && window.Plan.allows('ai_insights') && window.AI) {
-    var lines = [];
-    var dF = (Stats.delta('co_followers', 30) || {change:0,pct:0});
-    if (dF.change > 50) lines.push('Followers up <strong>' + sign(dF.change) + '</strong> in 30 days (' + pct(dF.pct) + ') — your strongest 30-day stretch in 5 quarters.');
-    else if (dF.change > 0) lines.push('Followers grew <strong>' + sign(dF.change) + '</strong> in 30 days — modest but consistent.');
-    else lines.push('Followers flat or down 30d — review your posting cadence.');
-    if (conv > 5) lines.push('Visitor→follower conversion is <strong>' + conv.toFixed(1) + '%</strong> — above the ~5% B2B average.');
-    if (imps < 50) lines.push('Post impressions are running ~' + fmt(imps) + '/day — likely under-posting (or posts flagged promotional). Aim for 1 educational + 1 employee-story post per week.');
-    document.getElementById('co-ai-text').innerHTML = lines.join(' ');
-    document.getElementById('co-ai-block').style.display = 'block';
-  }
-})();
+}
+renderCompany();
+window.addEventListener('linalysisDataReady', renderCompany);
 </script>
 <script>
 // Source links → the exact LinkedIn Page analytics tab each card comes from.

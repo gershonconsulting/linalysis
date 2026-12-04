@@ -675,6 +675,11 @@ async function dataCompany(req, env) {
     cid = (user && user.company_id) || null;
   } catch (e) {}
   body.company_id = cid;
+  try {
+    const user = await currentUser(req, env);
+    body.company_name = (user && user.company_name) || null;
+    body.full_name = (user && user.full_name) || null;
+  } catch (e) {}
   return json(body);
 }
 
@@ -728,8 +733,11 @@ async function ingest(req, env) {
     if (/^\d{1,20}$/.test(incomingCid)) {
       try {
         const rec = await env.KV.get(`user:${user.email}`, 'json');
-        if (rec && rec.company_id !== incomingCid) {
+        const incomingName = typeof body.company_name === 'string' ? body.company_name.trim().slice(0, 120) : '';
+        if (rec && (rec.company_id !== incomingCid || (incomingName && rec.company_name !== incomingName))) {
+          if (rec.company_id !== incomingCid) delete rec.company_name;
           rec.company_id = incomingCid;
+          if (incomingName) rec.company_name = incomingName;
           await env.KV.put(`user:${user.email}`, JSON.stringify(rec));
         }
       } catch (e) { /* never fail an ingest over this */ }
@@ -1170,6 +1178,33 @@ function frontendError(env, code, message) {
 }
 
 // ─── On-demand report send ──────────────────────────────────────────
+async function reportSnapshot(env, email, type, today) {
+  const cutoff = dateOffset(today, type === 'monthly' ? -30 : -7);
+  const keys = (await listAll(env.KV, `stats:${email}:`)).filter(k => {
+    const d = k.name.split(':').pop(); return d >= cutoff && d <= today;
+  }).sort((a,b) => a.name.localeCompare(b.name));
+  const rows = [];
+  for (let i=0; i<keys.length; i+=50) rows.push(...await Promise.all(keys.slice(i,i+50).map(k=>env.KV.get(k.name,'json'))));
+  const metrics = COLLECTION_SOURCES.flatMap(s=>s.fields).map(([label, key]) => {
+    const values = rows.filter(r=>r && r[key]!=null && r[key]!=='' && Number.isFinite(Number(r[key])));
+    const first = values[0], last = values[values.length-1];
+    return { label, value: last ? Number(last[key]) : null, count: values.length,
+      from: first ? first.captured_at : null, to: last ? last.captured_at : null,
+      change: values.length > 1 ? Number(last[key])-Number(first[key]) : null };
+  });
+  return { from: cutoff, to: today, metrics };
+}
+
+function reportSnapshotHtml(title, snapshot) {
+  return `<html lang="en" dir="ltr"><body><div lang="en" dir="ltr" style="font:14px/1.5 Arial,sans-serif;color:#14161a">
+    <h1>${esc(title)}</h1><p>${esc(snapshot.from)} to ${esc(snapshot.to)}. Changes compare the first and last actual captures.</p>
+    <table cellpadding="8" cellspacing="0"><thead><tr><th scope="col">Metric</th><th scope="col">Latest</th><th scope="col">Observed change</th><th scope="col">Coverage</th></tr></thead><tbody>
+    ${snapshot.metrics.map(m=>`<tr><th scope="row" style="text-align:left">${esc(m.label)}</th><td>${m.value==null?'—':esc(m.value)}</td><td>${m.change==null?'Comparison unavailable':esc((m.change>0?'+':'')+m.change)}</td><td>${m.count?`${m.count} capture(s): ${esc(m.from)} to ${esc(m.to)}`:'Not collected in this period'}</td></tr>`).join('')}
+    </tbody></table><p>Missing captures are not zero. Company activity numbers reflect LinkedIn reporting windows, not daily totals.</p>
+    <p>If metrics are missing, check LinkedIn sign-in, the selected company Page and admin access in My Account.</p>
+    <p><a href="https://linalysis.net/reports.html">Open report trends and coverage</a></p></div></body></html>`;
+}
+
 async function reportsSendNow(req, env) {
   try {
     const user = await requireAuth(req, env);
@@ -1178,32 +1213,38 @@ async function reportsSendNow(req, env) {
     const title = body.title || ('Linalysis ' + type + ' report');
     const today = new Date().toISOString().slice(0, 10);
     const key = 'report:' + user.email + ':' + type + ':' + today + ':' + Date.now();
-    const sent = !!env.RESEND_API_KEY;
+    let sent = false;
     const record = {
       report_type: type,
       subject: title,
       scheduled_for: new Date().toISOString(),
       requested_by_user: true,
-      status: sent ? 'sent' : 'queued',
-      sent_at: sent ? new Date().toISOString() : null,
-      note: sent ? 'sent via Resend (when wired)' : 'No mailer configured. Set RESEND_API_KEY (or wire your SMTP) to enable email send.'
+      status: env.RESEND_API_KEY ? 'sending' : 'unavailable',
+      sent_at: null,
+      note: env.RESEND_API_KEY ? 'Preparing report.' : 'Email is unavailable: no mail service configured.'
     };
     await env.KV.put(key, JSON.stringify(record), { expirationTtl: 365 * 86400 });
 
-    if (sent && env.RESEND_API_KEY) {
+    if (env.RESEND_API_KEY) {
       try {
-        await fetch('https://api.resend.com/emails', {
+        const snapshot = await reportSnapshot(env, user.email, type, today);
+        const delivery = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             from: 'Linalysis <reports@linalysis.net>',
             to: user.email,
             subject: title,
-            html: '<p>Your ' + type + ' Linalysis report is ready. View it on the dashboard:</p><p><a href="https://linalysis.net/reports.html">Open Reports →</a></p>'
+            html: reportSnapshotHtml(title, snapshot)
           })
         });
-      } catch (e) { console.error('email send failed', e); }
+        sent = delivery.ok;
+        record.status = sent ? 'sent' : 'failed';
+        record.sent_at = sent ? new Date().toISOString() : null;
+        record.note = sent ? 'Report accepted by the email service.' : 'Email service rejected the report (HTTP ' + delivery.status + ').';
+      } catch (e) { record.status = 'failed'; record.note = 'Email could not be sent. Please try again.'; console.error('email send failed', e); }
     }
+    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 365 * 86400 });
     return json({ ok: true, sent: sent, note: record.note });
   } catch (e) {
     return err(e.code || 'unauthorized', e.message, e.status || 401);
@@ -1436,19 +1477,18 @@ const COLLECTION_SOURCES = [
       ['Premium Plan',   'premium_plan'],
     ],
   },
-  {
-    page: 'company', core: false,
-    label: 'Company admin analytics',
-    url: 'linkedin.com/company/{id}/admin/analytics/*',
-    fields: [
-      ['Company Followers',     'company_followers'],
-      ['Company New Followers', 'company_new_followers'],
-      ['Company Visitors',      'company_unique_visitors'],
-      ['Company Search',        'company_search_appearances'],
-      ['Company Impressions',   'company_post_impressions'],
-      ['Company Clicks',        'company_custom_clicks'],
-    ],
-  },
+  { page: 'co_followers', core: false, label: 'Company followers',
+    url: 'linkedin.com/company/{id}/admin/analytics/followers/',
+    fields: [['Company Followers', 'company_followers'], ['Company New Followers', 'company_new_followers']] },
+  { page: 'co_visitors', core: false, label: 'Company visitors',
+    url: 'linkedin.com/company/{id}/admin/analytics/visitors/',
+    fields: [['Company Visitors', 'company_unique_visitors'], ['Company Clicks', 'company_custom_clicks']] },
+  { page: 'co_updates', core: false, label: 'Company content',
+    url: 'linkedin.com/company/{id}/admin/analytics/updates/',
+    fields: [['Company Impressions', 'company_post_impressions']] },
+  { page: 'co_search', core: false, label: 'Company search',
+    url: 'linkedin.com/company/{id}/admin/analytics/search-appearances/',
+    fields: [['Company Search', 'company_search_appearances']] },
 ];
 
 const REPORT_FROM_DEFAULT = 'Linalysis Collection <linalysis@gershon.ai>';

@@ -2,8 +2,9 @@
 // All of this runs in the browser on the baked-in CSV (no backend required).
 
 (function () {
-  const D = window.LINALYSIS_DATA;
-  if (!D) { window.Stats = {}; return; }
+  // Live data can arrive after this script, or replace an older cached snapshot.
+  const data = () => window.LINALYSIS_DATA || {};
+  const valid = v => typeof v === 'number' && Number.isFinite(v);
 
   // ─── Metric map — friendly names + accessor keys ────────────────────
   const METRICS = {
@@ -24,16 +25,26 @@
 
   // Data shape is { dates, metrics: { connections, views, ... }, meta, insights }
   // (older drafts had keys at the top level — try both).
-  function series(key) { return (D.metrics && D.metrics[key]) || D[key] || []; }
-  function dates() { return D.dates || []; }
+  function series(key) { const D = data(); return (D.metrics && D.metrics[key]) || D[key] || []; }
+  function dates() { return data().dates || []; }
   function lastIndex() { return dates().length - 1; }
-  function latest(key) { const s = series(key); return s.length ? s[s.length-1] : null; }
+  function latest(key) { const p = observations(key); return p.length ? p[p.length-1].value : null; }
+  function observations(key, days) {
+    const ds = dates(), s = series(key);
+    const cutoff = ds.length && days != null && days !== 'all' ? dateOffset(ds[ds.length-1], -days) : '';
+    return ds.flatMap((date, i) => date >= cutoff && valid(s[i]) ? [{ date, value: s[i], index: i }] : []);
+  }
+  function coverage(key, days) {
+    const points = observations(key, days);
+    return { count: points.length, first: points[0]?.date || null, last: points[points.length-1]?.date || null };
+  }
   function firstDate() { return dates()[0]; }
   function lastDate() { return dates()[dates().length - 1]; }
 
   // Find closest index at/before a given YYYY-MM-DD
   function indexAtOrBefore(yyyy_mm_dd) {
     const ds = dates();
+    if (!ds.length) return -1;
     let lo = 0, hi = ds.length - 1, res = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
@@ -51,10 +62,12 @@
   // ─── Range slicers ──────────────────────────────────────────────────
   function rangeIndices(days) {
     const ds = dates();
+    if (!ds.length) return [0, -1];
     if (days === 'all' || days == null) return [0, ds.length - 1];
     const end = ds.length - 1;
     const cutoff = dateOffset(ds[end], -days);
-    const start = Math.max(0, indexAtOrBefore(cutoff));
+    const before = indexAtOrBefore(cutoff);
+    const start = Math.max(0, before + (ds[before] === cutoff ? 0 : 1));
     return [start, end];
   }
 
@@ -65,34 +78,26 @@
 
   // ─── Core analytics ─────────────────────────────────────────────────
   function delta(key, days) {
-    const s = series(key);
-    if (!s.length) return null;
-    const [a, b] = rangeIndices(days);
-    return { start: s[a], end: s[b], change: s[b] - s[a], pct: s[a] ? ((s[b] - s[a]) / s[a]) * 100 : 0 };
+    const points = observations(key, days);
+    if (points.length < 2) return null;
+    const a = points[0], b = points[points.length-1];
+    return { start: a.value, end: b.value, change: b.value-a.value,
+      pct: a.value ? (b.value-a.value)/a.value*100 : null,
+      from: a.date, to: b.date, days: (Date.parse(b.date)-Date.parse(a.date))/86400000 };
   }
 
   function growthVelocity(key, windowDays = 30) {
-    const s = series(key);
-    if (s.length < 2) return 0;
-    // Use the last non-null value and the earliest non-null value within the window.
-    // Treating a null baseline as 0 (the old behaviour) produced absurd rates on sparse data.
-    let b = -1;
-    for (let i = s.length - 1; i >= 0; i--) { if (s[i] != null) { b = i; break; } }
-    if (b <= 0) return 0;
-    const lo = Math.max(0, b - windowDays);
-    let a = -1;
-    for (let i = lo; i < b; i++) { if (s[i] != null) { a = i; break; } }
-    if (a < 0 || a === b) return 0;
-    return (s[b] - s[a]) / (b - a);  // units per real day span
+    const d = delta(key, windowDays);
+    return d && d.days > 0 ? d.change / d.days : 0;
   }
 
   function rollingAverage(values, window = 7) {
     const out = new Array(values.length).fill(null);
     let sum = 0; let count = 0;
     for (let i = 0; i < values.length; i++) {
-      sum += values[i]; count++;
-      if (i >= window) { sum -= values[i - window]; count = window; }
-      out[i] = sum / count;
+      if (valid(values[i])) { sum += values[i]; count++; }
+      if (i >= window && valid(values[i-window])) { sum -= values[i-window]; count--; }
+      out[i] = valid(values[i]) && count ? sum / count : null;
     }
     return out;
   }
@@ -103,10 +108,11 @@
     const ds = dates();
     let maxV = -Infinity, maxI = -1, minV = Infinity, minI = -1;
     for (let i = 0; i < s.length; i++) {
+      if (!valid(s[i])) continue;
       if (s[i] > maxV) { maxV = s[i]; maxI = i; }
       if (s[i] < minV && s[i] !== 0) { minV = s[i]; minI = i; }
     }
-    return { max: { value: maxV, date: ds[maxI] }, min: { value: minV, date: ds[minI] } };
+    return { max: { value: maxI < 0 ? null : maxV, date: ds[maxI] }, min: { value: minI < 0 ? null : minV, date: ds[minI] } };
   }
 
   /** Biggest single-day jump (up) in a metric — great for "best day ever". */
@@ -203,7 +209,8 @@
   /** Linear projection: where will this metric be in N days at the current 30-day pace? */
   function projection(key, targetDays = [30, 90, 180, 365]) {
     const s = series(key);
-    const current = s[s.length - 1];
+    const current = latest(key);
+    if (current == null) return [];
     const v = growthVelocity(key, 30);
     return targetDays.map(d => ({ in_days: d, value: Math.round(current + v * d) }));
   }
@@ -211,7 +218,8 @@
   /** ETA to hit a target value at current velocity. Returns days (int) or null if never. */
   function etaTo(key, target) {
     const s = series(key);
-    const cur = s[s.length - 1];
+    const cur = latest(key);
+    if (cur == null) return null;
     const v = growthVelocity(key, 30);
     if (v <= 0 && target > cur) return null;
     if (cur >= target) return 0;
@@ -224,7 +232,8 @@
     const ds = dates();
     const [a, b] = rangeIndices(lookbackDays);
     const deltas = [];
-    for (let i = Math.max(1, a); i <= b; i++) deltas.push(s[i] - s[i-1]);
+    const comparable = i => valid(s[i]) && valid(s[i-1]) && dateOffset(ds[i-1], 1) === ds[i];
+    for (let i = Math.max(1, a); i <= b; i++) if (comparable(i)) deltas.push(s[i] - s[i-1]);
     if (deltas.length === 0) return [];
     const mean = deltas.reduce((x,y)=>x+y, 0) / deltas.length;
     const variance = deltas.reduce((x,y) => x + (y - mean) ** 2, 0) / deltas.length;
@@ -232,6 +241,7 @@
     if (sd === 0) return [];
     const flagged = [];
     for (let i = Math.max(1, a); i <= b; i++) {
+      if (!comparable(i)) continue;
       const d = s[i] - s[i-1];
       const z = (d - mean) / sd;
       if (Math.abs(z) >= threshold) {
@@ -260,6 +270,7 @@
     const ds = dates();
     const buckets = {};
     for (let i = 0; i < s.length; i++) {
+      if (!valid(s[i])) continue;
       const ym = ds[i].slice(0, 7);
       if (!buckets[ym]) buckets[ym] = { first: s[i], last: s[i], sum: 0, count: 0 };
       buckets[ym].last = s[i];
@@ -275,7 +286,7 @@
   // Public API
   window.Stats = {
     METRICS,
-    series, dates, latest, firstDate, lastDate,
+    series, dates, latest, firstDate, lastDate, observations, coverage,
     indexAtOrBefore, rangeIndices, sliceSeries,
     delta, growthVelocity, rollingAverage,
     bestEver, biggestJump, longestStreak, currentStreak,

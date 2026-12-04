@@ -116,10 +116,13 @@
     var el = document.getElementById(id);
     if (!el) return;
     var hasAny = values.some(function (v) { return v != null; });
-    if (!hasAny) { el.parentNode.innerHTML = '<div style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;justify-content:center;height:100%">not tracked yet</div>'; return; }
+    var old = Chart.getChart(el); if (old) old.destroy();
+    var note = el.parentNode.querySelector('.collection-note'); if (note) note.remove();
+    el.hidden = !hasAny;
+    if (!hasAny) { note = document.createElement('div'); note.className = 'collection-note'; note.textContent = 'Not collected yet — check My Account'; note.style.cssText = 'font-size:11px;color:var(--text-muted);padding:20px'; el.parentNode.appendChild(note); return; }
     new Chart(el, {
       type: 'line',
-      data: { labels: values.map(function () { return ''; }), datasets: [{ data: values, borderColor: color, backgroundColor: color + '22', fill: true, borderWidth: 2, tension: 0.3, pointRadius: 0, spanGaps: true }] },
+      data: { labels: values.map(function () { return ''; }), datasets: [{ data: values, borderColor: color, backgroundColor: color + '22', fill: true, borderWidth: 2, tension: 0.3, pointRadius: 3, spanGaps: true }] },
       options: chartOpts
     });
   }

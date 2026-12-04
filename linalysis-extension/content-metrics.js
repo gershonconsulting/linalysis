@@ -117,8 +117,11 @@
       let data = null;
       // Up to 3 attempts, 5s apart — break as soon as we captured the page's primary number.
       for (let attempt = 1; attempt <= 3; attempt++) {
-        data = await scrapeForPage(page, attempt);
-        if (hasPrimary(page, data)) break;
+        const next = await scrapeForPage(page, attempt);
+        // Highlights hydrate independently. Keep values already read while waiting
+        // for secondary fields; a later partial render must not erase them.
+        data = Object.assign(data || {}, Object.fromEntries(Object.entries(next || {}).filter(([, v]) => v != null)));
+        if (hasPrimary(page, data) && !missingExpected(page, data)) break;
         if (attempt < 3) await sleep(5000);
       }
       // FAILURE SAMPLE. When the primary field did not resolve, ship a slice of the page's own main
@@ -162,7 +165,7 @@
   function missingExpected(page, d) {
     const want = EXPECTED[page];
     if (!want || !d) return false;
-    return want.some(function (k) { return d[k] == null; });
+    return want.some(function (k) { return d[k] == null && !(d._not_exposed || []).includes(k); });
   }
 
   // Did we get the field that makes this page worth posting?
