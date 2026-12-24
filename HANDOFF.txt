@@ -1,4 +1,12 @@
 ================================================================
+2026-12-24 - Tests before deploy (review branch)
+================================================================
+2026-12-24: test gate in .github/workflows/deploy.yml (branch
+ci/test-before-deploy). All tests in test/ and linalysis-extension/test/ run in
+their own job; a failing test stops the deploy. jsdom is installed outside the
+checkout. Site, extension and version unchanged.
+
+================================================================
 2026-12-04 - Collection and report coverage improvements (review branch)
 ================================================================
 GREEN CHECK - implemented and regression-tested on codex/collection-report-coverage:
