@@ -661,7 +661,7 @@ async function runMonthlyReports(env, opts){
   const generatedAt = 'Generated ' + now.toISOString().slice(0,16).replace('T',' ') + ' UTC';
   const to = reportRecipients(env);
 
-  const userKeys = await listAll(env.KV, 'user:');
+  const userKeys = await activeUserKeys(env); // archived accounts are left out
   const extLatest = await latestExtVersion(env);
   const accounts = [];
   for (const k of userKeys) {
