@@ -357,6 +357,7 @@ function render(){
     return (u.email||'').toLowerCase().indexOf(q) >= 0 || (u.full_name||'').toLowerCase().indexOf(q) >= 0;
   });
   rows.sort(function(a,b){
+    if (!a.archived_at !== !b.archived_at) return a.archived_at ? 1 : -1; // archived accounts last
     var av = a[STATE.sortKey], bv = b[STATE.sortKey];
     if (av == null) av = '';
     if (bv == null) bv = '';
@@ -370,8 +371,8 @@ function render(){
     var li = u.linkedin_sub
       ? '<span class="li"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.23 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>OAuth</span>'
       : '<span style="color:var(--text-muted);font-size:11px">password</span>';
-    return '<tr>' +
-      '<td><strong>'+u.email+'</strong></td>' +
+    return '<tr' + (u.archived_at ? ' style="opacity:0.6"' : '') + '>' +
+      '<td><strong>'+u.email+'</strong>'+archivedTag(u)+'</td>' +
       '<td>'+(u.full_name||'<span style="color:var(--text-muted)">—</span>')+'</td>' +
       '<td><span class="pill '+planClass+'">'+planClass+'</span></td>' +
       '<td>'+signed+'</td>' +
@@ -383,10 +384,31 @@ function render(){
       '<td>' +
         '<button class="impersonate-btn" onclick="impersonate(\''+u.email.replace(/\'/g,"\\'")+'\')" style="margin-right:6px">View as user →</button>' +
         '<button class="impersonate-btn" style="background:#6b7280" onclick="triggerSync(\''+u.email.replace(/\'/g,"\\'")+'\', this)">⟳ Sync now</button>' +
+        archiveBtn(u) +
         '<button class="danger-btn" onclick="askDelete(\''+u.email.replace(/\'/g,"\\'")+'\')" title="Permanently delete this account and all its data">Delete</button>' +
       '</td>' +
     '</tr>';
   }).join('') || '<tr><td colspan="10" style="padding:30px;text-align:center;color:var(--text-muted)">No accounts match.</td></tr>';
+}
+
+// ── Archive (2026-12-31) ───────────────────────────────────────────
+// A finished client is archived: all data stays, and the account leaves the daily collection email,
+// the monthly reports and the disconnection alerts until someone restores it here.
+function archivedTag(u){
+  return u.archived_at ? '<div style="font-size:11px;font-weight:700;color:#6b7280" title="Data kept. Left out of the reports and alerts.">Archived ' + new Date(u.archived_at).toLocaleDateString() + '</div>' : '';
+}
+function archiveBtn(u){
+  if (!('archived_at' in u)) return ''; // the API does not support archiving yet
+  return '<button class="impersonate-btn" style="background:#6b7280;margin-left:6px" onclick="setArchived(\'' + u.email.replace(/\'/g, "\\'") + '\', ' + !u.archived_at + ')">' + (u.archived_at ? 'Restore' : 'Archive') + '</button>';
+}
+function setArchived(email, archived){
+  if (archived && !confirm('Archive ' + email + '?\n\nAll data is kept. The account leaves the daily and monthly reports and the alerts. You can restore it here at any time.')) return;
+  LinalysisAPI.post('/api/admin/user/archive', { email: email, archived: archived }).then(function(r){
+    var u = STATE.users.filter(function(x){ return x.email === email; })[0];
+    if (u) u.archived_at = r.archived_at;
+    render();
+    toast(archived ? (email + ' is archived. Its data is kept.') : (email + ' is back in the reports.'), 5000);
+  }).catch(function(e){ toast('Could not save: ' + ((e && e.body && e.body.message) || (e && e.error) || e), 6000); });
 }
 
 // ── Company Page per user (2026-10-04) ─────────────────────────────

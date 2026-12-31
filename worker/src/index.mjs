@@ -273,6 +273,7 @@ async function route(method, path, req, env, ctx) {
 
   // Admin
   if (r('GET',  '/api/admin/users'))           return adminListUsers(req, env);
+  if (r('POST', '/api/admin/user/archive'))    return adminUserArchive(req, env);
   if (r('GET',  '/api/admin/me'))              return adminMe(req, env);
   if (r('GET',  '/api/admin/audit/latest'))    return adminAuditLatest(req, env);
   if (r('POST', '/api/admin/audit/run-now'))   return adminAuditRunNow(req, env);
@@ -1276,6 +1277,43 @@ async function adminMe(req, env) {
   } catch (e) { return err(e.code || 'unauthorized', e.message, e.status || 401); }
 }
 
+// ─── Archived accounts (2026-12-31) ─────────────────────────────────
+// A finished client is ARCHIVED, never purged: every stats row, token and setting stays. Presence of
+// the key archived:<email> is the whole state, so restoring is deleting that one key. It lives apart
+// from user:<email> on purpose: ingest, check-ins and sign-ins rewrite the user record, and none of
+// them can undo an archive, so an account that starts collecting again does not return to the reports.
+// Archived accounts are left out of the daily collection email, the monthly reports and the LinkedIn
+// disconnection alerts.
+async function archivedEmails(env) {
+  try {
+    return new Set((await listAll(env.KV, 'archived:')).map(k => k.name.slice('archived:'.length)));
+  } catch (e) { return new Set(); } // a storage hiccup must report too much, never too little
+}
+async function activeUserKeys(env) {
+  const [keys, archived] = await Promise.all([listAll(env.KV, 'user:'), archivedEmails(env)]);
+  return keys.filter(k => !archived.has(k.name.slice('user:'.length)));
+}
+
+// POST /api/admin/user/archive {email, archived: true|false}
+async function adminUserArchive(req, env) {
+  try {
+    const admin = await requireAdmin(req, env);
+    const body = await readJson(req);
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!email) return err('missing_email', 'Provide {email: "..."}', 422);
+    if (typeof body.archived !== 'boolean') return err('missing_archived', 'Provide {archived: true} or {archived: false}', 422);
+    if (!(await env.KV.get('user:' + email, 'json'))) return err('user_missing', 'No such user: ' + email, 404);
+    if (!body.archived) {
+      await env.KV.delete('archived:' + email);
+      return json({ ok: true, email, archived_at: null });
+    }
+    const prev = await env.KV.get('archived:' + email, 'json');
+    const rec = prev || { archived_at: new Date().toISOString(), archived_by: admin.email };
+    if (!prev) await env.KV.put('archived:' + email, JSON.stringify(rec));
+    return json({ ok: true, email, archived_at: rec.archived_at });
+  } catch (e) { return err(e.code || 'forbidden', e.message, e.status || 403); }
+}
+
 async function adminListUsers(req, env) {
   try {
     await requireAdmin(req, env);
@@ -1297,8 +1335,10 @@ async function adminListUsers(req, env) {
       const tokenKeys = await env.KV.list({ prefix: 'token:' });
       const myTokens = tokenKeys.keys.length;  // not perfect — would need to filter by user_email but cheap
       const checkin = await env.KV.get('ext_checkin:' + email, 'json');
+      const arch = await env.KV.get('archived:' + email, 'json');
       return {
         email: u.email,
+        archived_at: arch ? arch.archived_at : null,
         full_name: u.full_name || null,
         timezone: u.timezone || null,
         created_at: u.created_at || null,
@@ -1772,7 +1812,7 @@ function renderExtWarning(staleExt, noCheckin, latest) {
 }
 
 async function runDailyDataAudit(env) {
-  const userKeys = await listAll(env.KV, 'user:');
+  const userKeys = await activeUserKeys(env);
   const now = new Date();
   const dayAgo = n => new Date(now.getTime() - n * 86400000).toISOString().slice(0, 10);
   // The report always covers the previous COMPLETE day, so nothing in it is half-finished.

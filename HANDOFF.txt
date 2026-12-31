@@ -1,4 +1,19 @@
 ================================================================
+2026-12-31 - Archive finished accounts (PR #18, branch feat/archive-accounts)
+================================================================
+WHY: Olivier, 2026-12-31: David Liese (Enzymicals) and Tunahan Cakir (PhiTech) are finished campaigns;
+  archive them, and stop reporting them as not working. Never use Delete (purge) for this.
+✅  POST /api/admin/user/archive {email, archived:true|false}, admin only. State = the key archived:<email>.
+    All data stays. Archived accounts leave the daily collection email, the monthly reports and the
+    disconnection alerts, and stay out even if the extension starts collecting again.
+✅  Admin page: Archive / Restore button (hidden until the API sends archived_at). Site version 0.3.12.
+✅  test/archive.test.js passes on worker/src/index.mjs and on the live code of 2026-12-31 with the patch applied.
+❌  NOT LIVE: the API worker. Route: export the live code, run deploy/worker-archive-2026-12-31.js on it, paste
+    the result in Cloudflare > linalysis-api > Edit code, Deploy. Read the live code back and compare.
+❌  Then archive the two accounts from linalysis.net/admin and merge PR #18.
+    Rollback: Cloudflare > linalysis-api > Deployments, version 4bf95ece.
+
+================================================================
 2026-12-24 - Tests before deploy (review branch)
 ================================================================
 2026-12-24: test gate in .github/workflows/deploy.yml (branch
