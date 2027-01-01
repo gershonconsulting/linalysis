@@ -55,6 +55,8 @@
 # Core app scripts/styles are NOT content-hashed, so long edge caching served stale
 # code after deploys (a recurring "my deploy isn't showing" problem). Force revalidation
 # so every deploy propagates immediately; unchanged files still return a cheap 304.
+/ga-dash.js
+  Cache-Control: no-cache
 /nav.js
   Cache-Control: no-cache
 /stats-helpers.js

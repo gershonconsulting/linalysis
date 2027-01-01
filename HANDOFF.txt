@@ -1,5 +1,6 @@
 ================================================================
 2026-12-24 - Tests before deploy (review branch)
+2027-01-01 v0.3.12 - ✅ 2027-01-01 (Olivier: Campaign's dashboard display is "the norm for ALL dashboard of ALL our platform dashboards and summaries"): raised tiles, numbers that count up, dials next to percentages, bars that grow. Shared file ga-dash.js, copied unchanged from gershonconsulting/campaign docs/dashboard-standard. Display only, no figure changes. ❌ Not yet seen on the live site with real data.
 ================================================================
 2026-12-24: test gate in .github/workflows/deploy.yml (branch
 ci/test-before-deploy). All tests in test/ and linalysis-extension/test/ run in
